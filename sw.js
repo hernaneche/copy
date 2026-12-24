@@ -1,5 +1,5 @@
 const prefix = "look-mom-" + self.registration.scope;
-const version = prefix + "-4";
+const version = prefix + "-5";
 const assets = ["./", "index.html", "style.css", "app.js", "icon.svg", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "vendor/space-grotesk-latin-wght-normal.woff2",
   "vendor/qrcode.js", "vendor/jsQR.js"];

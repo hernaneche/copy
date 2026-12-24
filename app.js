@@ -44,7 +44,7 @@ function fail(error) {
   if (finished) return;
   finished = true;
   cleanup();
-  screen("Se interrumpió el envío", error.message || "Probá de nuevo con los dos equipos en la misma WiFi.");
+  screen("Se interrumpió el envío", error.message || "Revisá la conexión entre los equipos y probá de nuevo.");
 }
 
 function size(bytes) {
@@ -145,7 +145,7 @@ function createPeer() {
   if (!window.RTCPeerConnection || !window.CompressionStream) throw Error("Usá un navegador actualizado o la terminal.");
   peer = new RTCPeerConnection({ iceServers: [] });
   peer.onconnectionstatechange = () => {
-    if (peer.connectionState === "failed") fail(Error("No hay conexión directa. Revisá la WiFi y el aislamiento entre dispositivos."));
+    if (peer.connectionState === "failed") fail(Error("No hay conexión directa. Revisá si la red permite la comunicación entre dispositivos."));
   };
 }
 
@@ -174,7 +174,7 @@ async function useCode(code) {
   }
   requireDirect(description.sdp);
   stopCamera();
-  screen("Conectando…", "Mantené los equipos en la misma red.");
+  screen("Conectando…", "Mantené ambas páginas abiertas.");
   if (!outgoing) {
     createPeer();
     peer.ondatachannel = event => attach(event.channel);

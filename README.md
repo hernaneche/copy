@@ -1,6 +1,6 @@
 # Copy
 
-Un archivo por vez, entre equipos conectados a la misma red. Las dos modalidades funcionan sin Internet una vez que tenés el programa o la página en el dispositivo.
+Un archivo por vez, entre equipos que pueden conectarse directamente. Las dos modalidades funcionan sin Internet una vez que tenés el programa o la página en el dispositivo.
 
 ## Compu y teléfono · un QR
 
@@ -22,12 +22,12 @@ En macOS y Linux podés usar `./send` y `./receive`. Si querés los comandos glo
 
 - La CLI abre un servidor HTTP local temporal. Se apaga después de una transferencia exitosa. Cancelá con Ctrl+C.
 - Elegí una red de confianza. HTTP local no cifra los datos y cualquiera con acceso al enlace puede usarlo mientras esté vigente. No publiques el QR.
-- Si tenés varias interfaces, agregá por ejemplo `--host 192.168.1.42` con la IPv4 de la computadora en la WiFi. El teléfono necesita poder alcanzar esa dirección y el puerto impreso.
+- Si tenés varias interfaces, agregá por ejemplo `--host 192.168.1.42` con la IPv4 de la computadora en esa interfaz. El teléfono necesita poder alcanzar esa dirección y el puerto impreso.
 - Si la cámara no reconoce el QR, reducí el zoom de la terminal hasta verlo completo o abrí la URL en el teléfono.
 
 ## Dos navegadores · dos QR
 
-1. Abrí la app en ambos equipos. Desde HTTPS o localhost esperá a que aparezca **Listo sin Internet** antes de desconectar Internet. La WiFi debe seguir activa.
+1. Abrí la app en ambos equipos. Desde HTTPS o localhost esperá a que aparezca **Listo sin Internet** antes de desconectar Internet. Los equipos deben seguir conectados entre sí.
 2. Arrastrá el archivo a **Enviar**. En el otro equipo tocá **Recibir** y escaneá el QR dentro de la página.
 3. En el emisor tocá **Leer QR de respuesta** y escaneá la pantalla del receptor. Si no tenés cámara, podés pegar los códigos o importar una captura del QR.
 4. Aceptá el archivo en el receptor. Si aparece **Descargar archivo**, tocá ese botón para conservarlo antes de salir.
