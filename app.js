@@ -165,20 +165,20 @@ async function pair(room, secret) {
     "AES-GCM", false, ["encrypt", "decrypt"]);
   const id = outgoing ? room : room + "-r";
   const dst = outgoing ? room + "-r" : room;
-  const ws = socket = new WebSocket("wss://0.peerjs.com/peerjs?key=peerjs&id=" + id + "&token=" + crypto.randomUUID());
+  const ws = socket = new WebSocket("wss://0.peerjs.com/peerjs?key=peerjs&id=" + id + "&token=" + crypto.randomUUID() + "&version=1.5.5");
   const timeout = () => {
     if (socket !== ws) return;
     if (outgoing && !peer) run(manualOffer)();
     else fail(Error("No se pudo conectar. Probá con dos QR desde el equipo que envía."));
   };
   transferTimer = setTimeout(timeout, outgoing ? 4500 : 30000);
-  ws.onclose = e => { console.log("closed",e.code,e.reason); timeout(); };
+  ws.onclose = timeout;
 
   async function sendDescription() {
     const code = await localCode();
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(code));
-    const payload = { type: "data", connectionId: room, sdp: {type: outgoing ? "answer" : "offer", sdp: btoa(String.fromCharCode(...iv, ...new Uint8Array(data))) } };
+    const payload = { type: "data", connectionId: "dc_" + room, label: "file", reliable: true, serialization: "raw", sdp: {type: peer.localDescription.type, sdp: btoa(String.fromCharCode(...iv, ...new Uint8Array(data))) } };
     ws.send(JSON.stringify({ type: outgoing ? "ANSWER" : "OFFER", dst, payload }));
   }
 
