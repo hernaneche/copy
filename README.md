@@ -1,4 +1,4 @@
-# Look Mom, No Servers!
+# Copy
 
 Un archivo por vez, entre equipos conectados a la misma red. Las dos modalidades funcionan sin Internet una vez que tenés el programa o la página en el dispositivo.
 

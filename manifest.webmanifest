@@ -1,6 +1,6 @@
 {
-  "name": "Look Mom, No Servers!",
-  "short_name": "Look Mom!",
+  "name": "Copy",
+  "short_name": "Copy",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

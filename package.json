@@ -1,5 +1,5 @@
 {
-  "name": "look-mom-no-servers",
+  "name": "copy",
   "version": "0.1.0",
   "private": true,
   "bin": { "send": "send", "receive": "receive" },

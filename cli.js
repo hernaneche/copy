@@ -21,7 +21,7 @@ function printQR(url) {
 
 const uploadPage = `<!doctype html><html lang="es"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Enviar · Look Mom, No Servers!</title>
+<title>Enviar · Copy</title>
 <style>
 body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f9f8f1;color:#22241f;font:17px system-ui;text-align:center}
 main{padding:24px;width:min(80%,420px)}h1{letter-spacing:-.04em;font-weight:500}button{border:0;border-radius:5px;background:#22241f;color:white;font:inherit;padding:14px;width:100%}
