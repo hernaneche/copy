@@ -18,7 +18,7 @@
   </header>
   <main>
     <section id="home">
-      <p class="intro">Abrí esta página en los dos equipos.</p>
+      <p class="intro">Elegí un archivo y escaneá el QR desde el otro equipo.</p>
       <button id="send" class="transfer">
         Enviar
         <span>Elegí o arrastrá un archivo</span>
@@ -52,6 +52,7 @@
       <button id="next" class="action" hidden></button>
       <a id="download" class="action" hidden>Descargar archivo</a>
       <button id="copy" class="text" hidden>Copiar código</button>
+      <button id="twoQR" class="text" hidden>Usar dos QR sin Internet</button>
       <button id="paste" class="text" hidden>Pegar código o abrir imagen</button>
     </section>
     <p id="notice" role="alert"></p>
@@ -65,11 +66,12 @@
     <div id="steps">
       <h2>De un equipo al otro</h2>
       <ol>
-        <li>Abrí esta página en ambos equipos. Cuando diga «Listo sin Internet», solo necesitás que puedan conectarse entre sí.</li>
-        <li>En el emisor elegí el archivo. En el receptor tocá <b>Recibir</b> y escaneá el QR del emisor.</li>
-        <li>El receptor muestra otro QR. Leelo desde el emisor para confirmar la conexión. También podés copiar y pegar los códigos.</li>
-        <li>En el receptor aceptá el archivo. Dejá ambas páginas abiertas hasta terminar.</li>
+        <li>Elegí el archivo en <b>Enviar</b>.</li>
+        <li>Escaneá el QR con la cámara del otro equipo o desde <b>Recibir</b>.</li>
+        <li>Aceptá el archivo y mantené ambas páginas abiertas hasta terminar.</li>
       </ol>
+      <p>PeerJS ayuda a conectar los equipos. El archivo viaja directamente entre ellos.</p>
+      <p>Sin Internet, abrí Copy en ambos equipos y usá dos QR. Escaneá el primero desde Recibir y el de respuesta desde el equipo que envía.</p>
       <p>Si tu compu no tiene cámara, desde la terminal alcanza con un solo QR.</p>
     </div>
     <div id="commands">

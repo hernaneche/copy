@@ -19,7 +19,7 @@ function screen(title, info, ...visible) {
   $("heading").textContent = title;
   $("info").textContent = info;
   $("notice").textContent = "";
-  for (const id of ["entry", "qr", "video", "meter", "next", "download", "copy", "paste"]) {
+  for (const id of ["entry", "qr", "video", "meter", "next", "download", "copy", "paste", "twoQR"]) {
     $(id).hidden = !visible.includes(id);
   }
 }
@@ -33,7 +33,7 @@ function stopCamera() {
 
 async function cleanup() {
   stopCamera();
-  clearTimeout(transferTimer);
+  stopSignaling();
   peer?.close();
   if (downloadURL) URL.revokeObjectURL(downloadURL);
   if (output) await output.abort().catch(() => {});
@@ -125,7 +125,7 @@ function requireDirect(sdp) {
 }
 
 async function localCode() {
-  await peer.setLocalDescription(outgoing ? await peer.createOffer() : await peer.createAnswer());
+  await peer.setLocalDescription(peer.remoteDescription ? await peer.createAnswer() : await peer.createOffer());
   if (peer.iceGatheringState !== "complete") {
     await new Promise(resolve => {
       const timer = setTimeout(resolve, 5000);
@@ -149,20 +149,103 @@ function createPeer() {
   };
 }
 
+// El QR lleva la clave en el fragmento de la URL. PeerJS solo recibe los
+// identificadores de la sala y las descripciones WebRTC cifradas.
+let socket, heartbeat;
+
+function stopSignaling() {
+  clearInterval(heartbeat);
+  clearTimeout(transferTimer);
+  socket?.close();
+  socket = null;
+}
+
+async function pair(room, secret) {
+  const key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(secret), c => c.charCodeAt(0)),
+    "AES-GCM", false, ["encrypt", "decrypt"]);
+  const id = outgoing ? room : room + "-r";
+  const dst = outgoing ? room + "-r" : room;
+  const ws = socket = new WebSocket("wss://0.peerjs.com/peerjs?key=peerjs&id=" + id + "&token=" + crypto.randomUUID());
+  const timeout = () => {
+    if (socket !== ws) return;
+    if (outgoing && !peer) run(manualOffer)();
+    else fail(Error("No se pudo conectar. Probá con dos QR desde el equipo que envía."));
+  };
+  transferTimer = setTimeout(timeout, outgoing ? 4500 : 30000);
+  ws.onclose = timeout;
+
+  async function sendDescription() {
+    const code = await localCode();
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(code));
+    const payload = { type: "data", connectionId: room, code: btoa(String.fromCharCode(...iv, ...new Uint8Array(data))) };
+    ws.send(JSON.stringify({ type: outgoing ? "ANSWER" : "OFFER", dst, payload }));
+  }
+
+  ws.onmessage = run(async event => {
+    if (socket !== ws) return;
+    const msg = JSON.parse(event.data);
+    if (msg.type === "OPEN") {
+      heartbeat = setInterval(() => ws.send('{"type":"HEARTBEAT"}'), 5000);
+      if (outgoing) {
+        clearTimeout(transferTimer);
+        screen("Escaneá para recibir", outgoing.name + " · " + size(outgoing.size), "twoQR");
+        showQR(location.origin + location.pathname + "#copy." + room + "." + secret);
+        $("twoQR").onclick = run(manualOffer);
+      } else {
+        // El receptor inicia la negociación al abrir el enlace.
+        createPeer();
+        attach(peer.createDataChannel("file", { ordered: true }));
+        await sendDescription();
+      }
+      return;
+    }
+    if (["ERROR", "ID-TAKEN", "EXPIRE"].includes(msg.type)) return timeout();
+    if (msg.src !== dst || msg.type !== (outgoing ? "OFFER" : "ANSWER")) return;
+    const bytes = Uint8Array.from(atob(msg.payload.code), c => c.charCodeAt(0));
+    const data = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+    const description = await decodeCode(new TextDecoder().decode(data), outgoing ? "offer" : "answer");
+    requireDirect(description.sdp);
+    if (socket !== ws || peer?.remoteDescription) return;
+    if (outgoing) {
+      screen("Conectando…", "Mantené ambas páginas abiertas.");
+      transferTimer = setTimeout(timeout, 30000);
+      createPeer();
+      peer.ondatachannel = event => attach(event.channel);
+    }
+    await peer.setRemoteDescription(description);
+    if (outgoing) await sendDescription();
+  });
+}
+
 async function sendFile(file) {
   if (!file) return;
   outgoing = file;
   screen("Preparando el envío…", file.name);
+  if (!navigator.onLine) return manualOffer();
+  const secret = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+  await pair(crypto.randomUUID(), secret);
+}
+
+async function manualOffer() {
+  stopSignaling();
+  screen("Preparando dos QR…", outgoing.name);
   createPeer();
   attach(peer.createDataChannel("file", { ordered: true }));
   const code = await localCode();
-  screen("Mostrá este QR", file.name + " · " + size(file.size) + ". En el otro equipo, tocá Recibir y escaneá este código.", "next", "paste");
+  screen("Mostrá este QR", outgoing.name + " · " + size(outgoing.size) + ". Escanealo desde Recibir y devolvé el segundo QR.", "next", "paste");
   showQR(code);
   $("next").textContent = "Leer QR de respuesta";
   $("next").onclick = run(scan);
 }
 
 async function useCode(code) {
+  const link = code.trim().match(/#copy\.([a-f0-9-]{36})\.([A-Za-z0-9+/]{43}=)$/);
+  if (link && !outgoing) {
+    stopCamera();
+    screen("Conectando\u2026", "Manten\u00E9 ambas p\u00E1ginas abiertas.");
+    return pair(link[1], link[2]);
+  }
   const type = outgoing ? "answer" : "offer";
   let description;
   try {
@@ -245,13 +328,15 @@ function attach(dc) {
   dc.binaryType = "arraybuffer";
   dc.onclose = () => fail(Error("El otro equipo se desconectó."));
   dc.onerror = () => fail(Error("Se perdió la conexión con el otro equipo."));
-  if (outgoing) {
-    dc.onopen = () => {
-      clearTimeout(transferTimer);
+  function opened() {
+    stopSignaling();
+    if (outgoing) {
       screen("Esperando aceptación", outgoing.name + " · " + size(outgoing.size));
       dc.send(JSON.stringify({ name: outgoing.name, size: outgoing.size }));
-    };
+    }
   }
+  if (dc.readyState === "open") opened();
+  else dc.onopen = opened;
   // Serializar las escrituras aunque lleguen varios bloques en el mismo instante.
   let pending = Promise.resolve();
   dc.onmessage = event => {
@@ -417,7 +502,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
     $("offline").className = "ready";
   }).catch(() => { $("offline").textContent = "Modo sin conexión no disponible"; });
 }
-if (location.hash.startsWith("#lm1o.")) {
+if (location.hash.startsWith("#lm1o.") || location.hash.startsWith("#copy.")) {
   const offer = location.hash;
   history.replaceState(null, "", location.pathname);
   run(useCode)(offer);
