@@ -29,13 +29,13 @@ En macOS y Linux podés usar `./send` y `./receive`. Si querés los comandos glo
 
 1. Elegí o arrastrá un archivo en **Enviar**.
 2. Escaneá el QR con la cámara del otro equipo o desde **Recibir**. También podés copiar el enlace. Compartilo solo con quien deba recibir el archivo.
-3. Aceptá el archivo y dejá ambas páginas abiertas. Si aparece **Descargar archivo**, tocá ese botón para conservarlo antes de salir.
+3. Tocá **Guardar archivo** o **Descargar archivo** y dejá ambas páginas abiertas hasta terminar. Si el navegador bloquea la descarga automática, tocá el botón de descarga otra vez.
 
 El servicio público de PeerJS intercambia los datos de conexión por WebSocket seguro. Puede ver las descripciones WebRTC, incluidas las direcciones que exponga el navegador. La clave para autenticar esos mensajes viaja en el fragmento del enlace. Cuando se abre el canal directo, Copy cierra la señalización. El nombre, el tamaño y los bytes del archivo se envían por el canal WebRTC cifrado.
 
 ### Sin Internet · dos QR
 
-Abrí la app en ambos equipos por HTTPS o localhost y esperá a que diga **Listo sin Internet** antes de desconectar Internet. Si el emisor está sin conexión o la señalización no responde, Copy muestra el QR manual. También podés elegir **Usar dos QR sin Internet**. Escaneá el primero desde **Recibir** y el segundo desde **Leer QR de respuesta** en el emisor. Podés usar capturas o pegar los códigos.
+Abrí la app en ambos equipos por HTTPS o localhost y esperá a que diga **Listo sin Internet** antes de desconectar Internet. Si el emisor está sin conexión o la señalización no responde, elegí **Continuar sin Internet (dos QR)**. Escaneá el primero desde **Recibir** y el segundo desde **Escanear el segundo QR** en el emisor. Podés usar capturas o pegar los códigos.
 
 En ambos modos solo se admiten candidatos ICE de tipo `host`. No se usan servidores STUN ni TURN. Si la red impide la conexión directa, el envío se detiene.
 

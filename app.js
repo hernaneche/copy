@@ -164,7 +164,13 @@ function stopSignaling() {
   socket = null;
 }
 
-async function pair(room, secret) {
+function retryScreen() {
+  screen("No pudimos generar el QR", "Revisá tu conexión a Internet. El archivo sigue seleccionado.", "next", "twoQR");
+  $("next").textContent = "Reintentar";
+  $("next").onclick = run(() => sendFile(outgoing));
+}
+
+async function pair(room, secret, retry = true) {
   const key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(secret), c => c.charCodeAt(0)),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
   const id = outgoing ? room : room + "-r";
@@ -173,10 +179,15 @@ async function pair(room, secret) {
   socket = ws;
   const timeout = () => {
     if (socket !== ws) return;
-    if (outgoing && !peer) run(manualOffer)();
-    else fail(Error("No se pudo conectar. Probá con dos QR desde el equipo que envía."));
+    if (!outgoing || peer) return fail(Error("No se pudo conectar. Volvé a empezar con un QR nuevo."));
+    stopSignaling();
+    if (retry && navigator.onLine) {
+      screen("Reconectando…", outgoing.name);
+      return run(pair)(room, secret, false);
+    }
+    retryScreen();
   };
-  transferTimer = setTimeout(timeout, outgoing ? 4500 : 30000);
+  transferTimer = setTimeout(timeout, outgoing ? 8000 : 30000);
   ws.onclose = timeout;
 
   async function sendDescription() {
@@ -197,9 +208,8 @@ async function pair(room, secret) {
       heartbeat = setInterval(() => ws.send('{"type":"HEARTBEAT"}'), 5000);
       if (outgoing) {
         clearTimeout(transferTimer);
-        screen("Escaneá para recibir", outgoing.name + " · " + size(outgoing.size), "twoQR");
+        screen("Escaneá con el otro equipo", outgoing.name + " · " + size(outgoing.size), "twoQR");
         showQR(location.origin + location.pathname + "#copy." + room + "." + secret);
-        $("twoQR").onclick = run(manualOffer);
       } else {
         // El receptor inicia la negociación al abrir el enlace.
         createPeer();
@@ -233,7 +243,7 @@ async function sendFile(file) {
   if (!file) return;
   outgoing = file;
   screen("Preparando el envío…", file.name);
-  if (!navigator.onLine) return manualOffer();
+  if (!navigator.onLine) return retryScreen();
   const secret = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
   await pair(crypto.randomUUID(), secret);
 }
@@ -244,9 +254,9 @@ async function manualOffer() {
   createPeer();
   attach(peer.createDataChannel("file", { ordered: true }));
   const code = await localCode();
-  screen("Mostrá este QR", outgoing.name + " · " + size(outgoing.size) + ". Escanealo desde Recibir y devolvé el segundo QR.", "next", "paste");
+  screen("1 de 2 · Escaneá este QR", "En el otro equipo, abrí Copy y tocá Recibir.", "next", "paste");
   showQR(code);
-  $("next").textContent = "Leer QR de respuesta";
+  $("next").textContent = "Escanear el segundo QR";
   $("next").onclick = run(scan);
 }
 
@@ -281,7 +291,7 @@ async function useCode(code) {
   } else {
     const answer = await localCode();
     if (!finished && channel?.readyState !== "open") {
-      screen("Devolvé este QR", "En el equipo que envía, tocá Leer QR de respuesta y escaneá este código.");
+      screen("2 de 2 · Mostrá este QR", "En el equipo que envía, tocá Escanear el segundo QR y apuntá a esta pantalla.");
       showQR(answer);
     }
   }
@@ -388,7 +398,7 @@ async function handle(data) {
   if (!incoming && typeof msg.name === "string" && Number.isSafeInteger(msg.size) && msg.size >= 0) {
     incoming = { name: msg.name.replace(/[\\/]/g, "_") || "archivo", size: msg.size };
     screen("Archivo entrante", incoming.name + " · " + size(incoming.size), "next");
-    $("next").textContent = window.showSaveFilePicker ? "Aceptar y guardar" : "Aceptar archivo";
+    $("next").textContent = window.showSaveFilePicker ? "Guardar archivo" : "Descargar archivo";
     $("next").onclick = run(accept);
   } else if (msg.end && output && received === incoming.size) {
     await output.close();
@@ -397,9 +407,10 @@ async function handle(data) {
     screen(downloadURL ? "Archivo recibido" : "¡Guardado!", incoming.name + " · " + size(received));
     if (downloadURL) {
       $("download").hidden = false;
-      $("info").textContent += ". Descargalo antes de salir.";
+      $("info").textContent += ". Si la descarga no empieza, tocá el botón.";
       $("download").href = downloadURL;
       $("download").download = incoming.name;
+      $("download").click();
     }
     channel.send('{"done":true}');
   }
@@ -461,6 +472,7 @@ async function accept() {
 $("send").onclick = () => $("picker").click();
 $("picker").onchange = run(() => sendFile($("picker").files[0]));
 $("receive").onclick = run(scan);
+$("twoQR").onclick = run(manualOffer);
 $("manual").onclick = $("paste").onclick = manual;
 $("connect").onclick = run(() => useCode($("code").value));
 $("photo").onclick = () => $("image").click();
@@ -508,6 +520,10 @@ for (const id of ["help", "terminal"]) {
   };
 }
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  const previous = navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (previous && !$("home").hidden && !$("guide").open) location.reload();
+  });
   navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(() => {
     $("offline").textContent = "Listo sin Internet";
     $("offline").className = "ready";
