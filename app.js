@@ -74,9 +74,6 @@ async function decodeCode(code, type) {
   const bytes = Uint8Array.from(atob(payload), c => c.charCodeAt(0));
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
   const sdp = await new Response(stream).text();
-  if (!sdp.startsWith("v=0") || !sdp.includes("m=application") || /m=(audio|video)/.test(sdp)) {
-    throw Error("Código incorrecto.");
-  }
   return { type, sdp };
 }
 
@@ -114,6 +111,9 @@ function showQR(code) {
 }
 
 function requireDirect(sdp) {
+  if (!sdp.startsWith("v=0") || !sdp.includes("m=application") || /m=(audio|video)/.test(sdp)) {
+    throw Error("Código incorrecto.");
+  }
   const candidates = sdp.split(/[\r\n]+/).filter(line => /^\s*a=candidate:/i.test(line));
   if (!candidates.length) throw Error("No se encontró una dirección local. Revisá la red.");
   for (const line of candidates) {
@@ -169,7 +169,8 @@ async function pair(room, secret) {
     { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
   const id = outgoing ? room : room + "-r";
   const dst = outgoing ? room + "-r" : room;
-  const ws = socket = new WebSocket("wss://0.peerjs.com/peerjs?key=peerjs&id=" + id + "&token=" + crypto.randomUUID() + "&version=1.5.5");
+  const ws = new WebSocket("wss://0.peerjs.com/peerjs?key=peerjs&id=" + id + "&token=" + crypto.randomUUID() + "&version=1.5.5");
+  socket = ws;
   const timeout = () => {
     if (socket !== ws) return;
     if (outgoing && !peer) run(manualOffer)();
