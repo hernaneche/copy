@@ -124,7 +124,7 @@ function requireDirect(sdp) {
   }
 }
 
-async function localCode() {
+async function prepareDescription() {
   await peer.setLocalDescription(peer.remoteDescription ? await peer.createAnswer() : await peer.createOffer());
   if (peer.iceGatheringState !== "complete") {
     await new Promise(resolve => {
@@ -138,6 +138,10 @@ async function localCode() {
     });
   }
   requireDirect(peer.localDescription.sdp);
+}
+
+async function localCode() {
+  await prepareDescription();
   return signalCode(peer.localDescription);
 }
 
@@ -149,8 +153,8 @@ function createPeer() {
   };
 }
 
-// El QR lleva la clave en el fragmento de la URL. PeerJS solo recibe los
-// identificadores de la sala y las descripciones WebRTC cifradas.
+// El QR lleva la clave en el fragmento de la URL. La firma vincula
+// cada descripción WebRTC con el QR que escaneó el receptor.
 let socket, heartbeat;
 
 function stopSignaling() {
@@ -162,7 +166,7 @@ function stopSignaling() {
 
 async function pair(room, secret) {
   const key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(secret), c => c.charCodeAt(0)),
-    "AES-GCM", false, ["encrypt", "decrypt"]);
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
   const id = outgoing ? room : room + "-r";
   const dst = outgoing ? room + "-r" : room;
   const ws = socket = new WebSocket("wss://0.peerjs.com/peerjs?key=peerjs&id=" + id + "&token=" + crypto.randomUUID() + "&version=1.5.5");
@@ -175,10 +179,13 @@ async function pair(room, secret) {
   ws.onclose = timeout;
 
   async function sendDescription() {
-    const code = await localCode();
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(code));
-    const payload = { type: "data", connectionId: "dc_" + room, label: "file", reliable: true, serialization: "raw", sdp: {type: peer.localDescription.type, sdp: btoa(String.fromCharCode(...iv, ...new Uint8Array(data))) } };
+    await prepareDescription();
+    const sdp = peer.localDescription;
+    const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(sdp.sdp));
+    const payload = {
+      type: "data", connectionId: "dc_" + room, label: "file", reliable: true, serialization: "raw",
+      sdp, metadata: btoa(String.fromCharCode(...new Uint8Array(signature)))
+    };
     ws.send(JSON.stringify({ type: outgoing ? "ANSWER" : "OFFER", dst, payload }));
   }
 
@@ -202,9 +209,12 @@ async function pair(room, secret) {
     }
     if (["ERROR", "ID-TAKEN", "EXPIRE"].includes(msg.type)) return timeout();
     if (msg.src !== dst || msg.type !== (outgoing ? "OFFER" : "ANSWER")) return;
-    const bytes = Uint8Array.from(atob(msg.payload.sdp.sdp), c => c.charCodeAt(0));
-    const data = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, key, bytes.slice(12));
-    const description = await decodeCode(new TextDecoder().decode(data), outgoing ? "offer" : "answer");
+    const { sdp: description, metadata } = msg.payload;
+    const signature = Uint8Array.from(atob(metadata), c => c.charCodeAt(0));
+    if (description.type !== (outgoing ? "offer" : "answer") ||
+        !await crypto.subtle.verify("HMAC", key, signature, new TextEncoder().encode(description.sdp))) {
+      throw Error("El enlace no coincide con esta conexión.");
+    }
     requireDirect(description.sdp);
     if (socket !== ws || peer?.remoteDescription) return;
     if (outgoing) {
