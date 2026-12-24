@@ -172,13 +172,13 @@ async function pair(room, secret) {
     else fail(Error("No se pudo conectar. Probá con dos QR desde el equipo que envía."));
   };
   transferTimer = setTimeout(timeout, outgoing ? 4500 : 30000);
-  ws.onclose = timeout;
+  ws.onclose = e => { console.log("closed",e.code,e.reason); timeout(); };
 
   async function sendDescription() {
     const code = await localCode();
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(code));
-    const payload = { type: "data", connectionId: room, code: btoa(String.fromCharCode(...iv, ...new Uint8Array(data))) };
+    const payload = { type: "data", connectionId: room, sdp: {type: outgoing ? "answer" : "offer", sdp: btoa(String.fromCharCode(...iv, ...new Uint8Array(data))) } };
     ws.send(JSON.stringify({ type: outgoing ? "ANSWER" : "OFFER", dst, payload }));
   }
 
@@ -202,7 +202,7 @@ async function pair(room, secret) {
     }
     if (["ERROR", "ID-TAKEN", "EXPIRE"].includes(msg.type)) return timeout();
     if (msg.src !== dst || msg.type !== (outgoing ? "OFFER" : "ANSWER")) return;
-    const bytes = Uint8Array.from(atob(msg.payload.code), c => c.charCodeAt(0));
+    const bytes = Uint8Array.from(atob(msg.payload.sdp.sdp), c => c.charCodeAt(0));
     const data = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, key, bytes.slice(12));
     const description = await decodeCode(new TextDecoder().decode(data), outgoing ? "offer" : "answer");
     requireDirect(description.sdp);
