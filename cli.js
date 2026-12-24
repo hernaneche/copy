@@ -23,11 +23,11 @@ const uploadPage = `<!doctype html><html lang="es"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Enviar · Look Mom, No Servers!</title>
 <style>
-body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f8f6ed;color:#18263c;font:17px system-ui;text-align:center}
-main{padding:24px;width:min(80%,420px)}h1{letter-spacing:-.06em}button{border:2px solid #18263c;border-radius:14px;background:#364dfa;color:white;font:inherit;font-weight:bold;padding:16px;width:100%;box-shadow:3px 4px #18263c}
-progress{width:100%;accent-color:#364dfa}p{overflow-wrap:anywhere}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f9f8f1;color:#22241f;font:17px system-ui;text-align:center}
+main{padding:24px;width:min(80%,420px)}h1{letter-spacing:-.04em;font-weight:500}button{border:0;border-radius:5px;background:#22241f;color:white;font:inherit;padding:14px;width:100%}
+progress{width:100%;accent-color:#28604d}p{overflow-wrap:anywhere}
 </style>
-<main><b>Look Mom, No Servers!</b><h1>Enviar a la compu</h1>
+<main><h1>Enviar a la compu</h1>
 <p id="info">Elegí un archivo para enviarlo por esta red.</p>
 <input id="file" type="file" hidden><button id="pick">Elegir y enviar</button>
 <progress id="bar" hidden max="1"></progress></main>

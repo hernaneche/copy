@@ -13,70 +13,24 @@
 </head>
 <body>
   <header>
-    <a class="brand" href="./"><img src="icon.svg" width="38" height="38" alt="">Look Mom, No Servers!</a>
-    <button id="terminal" class="plain"><span aria-hidden="true">›_</span> Terminal</button>
+    <h1><a href="./">Look Mom, No Servers!</a></h1>
+    <button id="terminal" class="plain">Terminal</button>
   </header>
   <main>
     <section id="home">
-      <h1>Pasá archivos por <span>WiFi.</span></h1>
-      <p class="intro">Abrí esta página en los dos equipos conectados a la misma red.</p>
-      <div class="cards">
-        <button id="send" class="card">
-          <svg class="art" viewBox="0 0 240 154" aria-hidden="true">
-            <ellipse cx="118" cy="139" rx="81" ry="8" fill="#d3dcff" stroke="none"/>
-            <g transform="rotate(-6 120 90)">
-              <path d="M51 115V39q0-9 9-9h40l14 14h65q9 0 9 9v72H58Z" fill="#f6ab2d"/>
-              <g transform="rotate(19 132 84)">
-                <path d="M105 82V13h65l14 14v70Z" fill="#fff"/>
-                <path d="M170 13v15h14M119 38h46m-46 12h32" fill="none"/>
-              </g>
-              <g transform="rotate(-12 94 77)">
-                <path d="M72 21h71v81H72Z" fill="#fff"/>
-                <path d="M80 29h55v48H80Z" fill="#95dcff"/>
-                <circle cx="119" cy="42" r="7" fill="#ffd05c"/>
-                <path d="m80 65 20-19 16 18 9-8 10 10v11H80Z" fill="#3bb58b"/>
-              </g>
-              <path d="M49 64h140q8 0 6 9l-13 53q-1 7-9 7H58q-8 0-9-7l-9-53q-1-9 9-9Z" fill="#192540"/>
-              <path d="M47 60h140q8 0 6 9l-13 53q-1 7-9 7H56q-8 0-9-7l-9-53q-1-9 9-9Z" fill="#ffcf54"/>
-              <path d="M48 68h134" stroke="#fff1ac"/>
-              <path d="M108 113V94H96l21-21 21 21h-12v19Z" fill="#fff"/>
-            </g>
-            <path d="m22 45 10 5m1-24 7 10m166 28 12-6m-15-9 6-10"/>
-            <path d="m183 7 3 9 9 3-9 3-3 9-3-9-9-3 9-3Z" fill="#ffcf54"/>
-          </svg>
-          <strong>Enviar</strong>
-          <span class="description">Arrastrá un archivo o elegilo acá.</span>
-          <span class="action">Elegir archivo <span aria-hidden="true">↗</span></span>
-        </button>
-        <button id="receive" class="card">
-          <svg class="art" viewBox="0 0 240 154" aria-hidden="true">
-            <ellipse cx="122" cy="139" rx="71" ry="8" fill="#d0e9dd" stroke="none"/>
-            <g transform="rotate(10 120 76)">
-              <rect x="83" y="8" width="82" height="134" rx="15" fill="#192540"/>
-              <rect x="78" y="5" width="82" height="134" rx="15" fill="#5568fe"/>
-              <rect x="85" y="13" width="68" height="117" rx="9" fill="#fffcf2"/>
-              <path d="M105 14h28v3q0 5-5 5h-18q-5 0-5-5Z" fill="#192540"/>
-              <path d="M109 121h21"/>
-              <g stroke-width="2.6">
-                <path d="M94 53V43h10m30 0h10v10m0 29v10h-10m-30 0H94V82" stroke="#354df4" fill="none"/>
-                <path d="M102 51h12v12h-12zm22 0h12v12h-12zm-22 22h12v12h-12z" fill="#192540"/>
-                <path d="M107 57h2m20 0h2m-24 22h2" stroke="#fff"/>
-                <path d="M121 73h7v6h-6v6m8-1h6V71m-32-3h17V56" fill="none"/>
-              </g>
-            </g>
-            <circle cx="161" cy="112" r="24" fill="#192540"/>
-            <circle cx="159" cy="109" r="24" fill="#74d9b0"/>
-            <path d="M159 96v24m-10-10 10 10 10-10" stroke-width="4"/>
-            <path d="M53 65H37m19-12-12-7m133-15 9-10m-3 23 15-5"/>
-            <path d="m65 12 3 10 10 3-10 3-3 10-3-10-10-3 10-3Z" fill="#ffcf54"/>
-          </svg>
-          <strong>Recibir</strong>
-          <span class="description">Leé el código del otro equipo.</span>
-          <span class="action">Escanear QR <svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7V2h5m6 0h5v5m0 6v5h-5m-6 0H2v-5m2-3h12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
-        </button>
-      </div>
+      <p class="intro">Abrí esta página en los dos equipos conectados a la misma WiFi.</p>
+      <button id="send" class="transfer">
+        Enviar
+        <span>Elegí o arrastrá un archivo</span>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 27 27 5M6 5h21v21"/></svg>
+      </button>
+      <button id="receive" class="transfer">
+        Recibir
+        <span>Escaneá el QR del otro equipo</span>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M27 5 5 27m21 0H5V6"/></svg>
+      </button>
       <input type="file" id="picker" hidden>
-      <button id="manual" class="text">Tengo un código para pegar</button>
+      <button id="manual" class="text">Pegar código</button>
     </section>
 
     <section id="session" hidden>
@@ -120,11 +74,11 @@
     </div>
     <div id="commands">
       <h2>Desde la terminal</h2>
-      <p>En la carpeta del proyecto, con Node.js 20 o posterior.</p>
+      <p>En la computadora, desde la carpeta del proyecto con Bun.</p>
       <b>Compu → teléfono</b>
-      <pre>node send archivo.zip</pre>
+      <pre>bun ./send archivo.zip</pre>
       <b>Teléfono → compu</b>
-      <pre>node receive</pre>
+      <pre>bun ./receive</pre>
       <p>Escaneá el QR con la cámara del teléfono. La compu abre un servidor HTTP temporal para un archivo. Usalo solo en una red de confianza.</p>
     </div>
   </dialog>
