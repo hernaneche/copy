@@ -114,9 +114,13 @@ function showQR(code) {
 }
 
 function requireDirect(sdp) {
-  const candidates = sdp.split(/\\r|\\n/).filter(line => /^\\s*a=candidate:/i.test(line));
-  if (!candidates.length || candidates.some(line => !/^a=candidate:\\S+(?:[ \\t]+\\S+){5}[ \\t]+typ[ \\t]+host(?:[ \\t]|$)/i.test(line))) {
-    throw Error("Solo se permiten conexiones directas entre equipos. Revis\u00E1 la red y gener\u00E1 otro QR.");
+  const candidates = sdp.split(/[\r\n]+/).filter(line => /^\s*a=candidate:/i.test(line));
+  if (!candidates.length) throw Error("No se encontró una dirección local. Revisá la red.");
+  for (const line of candidates) {
+    const fields = line.trim().split(/\s+/);
+    if (fields[6] !== "typ" || fields[7] !== "host") {
+      throw Error("Solo se permiten conexiones directas entre equipos. Generá otro QR.");
+    }
   }
 }
 
