@@ -1,10 +1,8 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-let peer, channel, outgoing, incoming, camera, scanTimer, transferTimer;
+let connection, peer, channel, outgoing, incoming, camera, scanTimer, transferTimer;
 let output, tempDir, tempName, downloadURL, started, finished = false;
-let sent = 0, received = 0, confirmed = 0, endSent = false;
-const block = 1024 * 1024;
 
 function run(task) {
   return async (...args) => {
@@ -33,7 +31,8 @@ function stopCamera() {
 
 async function cleanup() {
   stopCamera();
-  stopSignaling();
+  clearTimeout(transferTimer);
+  connection?.close();
   peer?.close();
   if (downloadURL) URL.revokeObjectURL(downloadURL);
   if (output) await output.abort().catch(() => {});
@@ -60,23 +59,6 @@ function progress(done, total) {
   $("stats").textContent = size(done) + " de " + size(total) + " · " + size(done / elapsed) + "/s";
 }
 
-// Un solo QR por sentido, con la descripción WebRTC y todos los candidatos locales.
-async function signalCode(description) {
-  const encoded = new Blob([description.sdp]).stream().pipeThrough(new CompressionStream("deflate"));
-  const bytes = new Uint8Array(await new Response(encoded).arrayBuffer());
-  const base = location.protocol === "https:" ? location.origin + location.pathname : "";
-  return base + "#lm1" + description.type[0] + "." + btoa(String.fromCharCode(...bytes));
-}
-
-async function decodeCode(code, type) {
-  const payload = code.trim().split("#lm1" + type[0] + ".")[1];
-  if (!payload || payload.length > 12000) throw Error("Código incorrecto.");
-  const bytes = Uint8Array.from(atob(payload), c => c.charCodeAt(0));
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
-  const sdp = await new Response(stream).text();
-  return { type, sdp };
-}
-
 function showQR(code) {
   $("copy").hidden = false;
   $("copy").textContent = "Copiar código";
@@ -89,79 +71,17 @@ function showQR(code) {
     }
   };
   try {
-    const qr = qrcode(0, "L");
-    qr.addData(code);
-    qr.make();
     const canvas = $("qr");
-    const n = qr.getModuleCount();
-    const scale = Math.max(2, Math.floor(Math.min(340, innerWidth - 84) / (n + 8)));
-    canvas.width = canvas.height = (n + 8) * scale;
-    canvas.style.maxWidth = canvas.width + "px";
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "black";
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      if (qr.isDark(y, x)) ctx.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
-    }
+    CopyQR.draw(canvas, code);
     canvas.hidden = false;
   } catch {
     $("notice").textContent = "El código es largo para un QR. Copialo al otro equipo.";
   }
 }
 
-function requireDirect(sdp) {
-  if (!sdp.startsWith("v=0") || !sdp.includes("m=application") || /m=(audio|video)/.test(sdp)) {
-    throw Error("Código incorrecto.");
-  }
-  const candidates = sdp.split(/[\r\n]+/).filter(line => /^\s*a=candidate:/i.test(line));
-  if (!candidates.length) throw Error("No se encontró una dirección local. Revisá la red.");
-  for (const line of candidates) {
-    const fields = line.trim().split(/\s+/);
-    if (fields[6] !== "typ" || fields[7] !== "host") {
-      throw Error("Solo se permiten conexiones directas entre equipos. Generá otro QR.");
-    }
-  }
-}
-
-async function prepareDescription() {
-  await peer.setLocalDescription(peer.remoteDescription ? await peer.createAnswer() : await peer.createOffer());
-  if (peer.iceGatheringState !== "complete") {
-    await new Promise(resolve => {
-      const timer = setTimeout(resolve, 5000);
-      peer.onicegatheringstatechange = () => {
-        if (peer.iceGatheringState === "complete") {
-          clearTimeout(timer);
-          resolve();
-        }
-      };
-    });
-  }
-  requireDirect(peer.localDescription.sdp);
-}
-
 async function localCode() {
-  await prepareDescription();
-  return signalCode(peer.localDescription);
-}
-
-function createPeer() {
-  if (!window.RTCPeerConnection || !window.CompressionStream) throw Error("Usá un navegador actualizado o la terminal.");
-  peer = new RTCPeerConnection({ iceServers: [] });
-  peer.onconnectionstatechange = () => {
-    if (peer.connectionState === "failed") fail(Error("No hay conexión directa. Revisá si la red permite la comunicación entre dispositivos."));
-  };
-}
-
-// El QR lleva la clave en el fragmento de la URL. La firma vincula
-// cada descripción WebRTC con el QR que escaneó el receptor.
-let socket, heartbeat;
-
-function stopSignaling() {
-  clearInterval(heartbeat);
-  clearTimeout(transferTimer);
-  socket?.close();
-  socket = null;
+  await CopyConnection.prepareDescription(peer);
+  return CopyConnection.signalCode(peer.localDescription);
 }
 
 function retryScreen() {
@@ -170,72 +90,30 @@ function retryScreen() {
   $("next").onclick = run(() => sendFile(outgoing));
 }
 
-async function pair(room, secret, retry = true) {
-  const key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(secret), c => c.charCodeAt(0)),
-    { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-  const id = outgoing ? room : room + "-r";
-  const dst = outgoing ? room + "-r" : room;
-  const ws = new WebSocket("wss://0.peerjs.com/peerjs?key=peerjs&id=" + id + "&token=" + crypto.randomUUID() + "&version=1.5.5");
-  socket = ws;
-  const timeout = () => {
-    if (socket !== ws) return;
-    if (!outgoing || peer) return fail(Error("No se pudo conectar. Volvé a empezar con un QR nuevo."));
-    stopSignaling();
-    if (retry && navigator.onLine) {
-      screen("Reconectando…", outgoing.name);
-      return run(pair)(room, secret, false);
-    }
-    retryScreen();
-  };
-  transferTimer = setTimeout(timeout, outgoing ? 8000 : 30000);
-  ws.onclose = timeout;
-
-  async function sendDescription() {
-    await prepareDescription();
-    const sdp = peer.localDescription;
-    const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(sdp.sdp));
-    const payload = {
-      type: "data", connectionId: "dc_" + room, label: "file", reliable: true, serialization: "raw",
-      sdp, metadata: btoa(String.fromCharCode(...new Uint8Array(signature)))
-    };
-    ws.send(JSON.stringify({ type: outgoing ? "ANSWER" : "OFFER", dst, payload }));
-  }
-
-  ws.onmessage = run(async event => {
-    if (socket !== ws) return;
-    const msg = JSON.parse(event.data);
-    if (msg.type === "OPEN") {
-      heartbeat = setInterval(() => ws.send('{"type":"HEARTBEAT"}'), 5000);
-      if (outgoing) {
-        clearTimeout(transferTimer);
-        screen("Escaneá con el otro equipo", outgoing.name + " · " + size(outgoing.size), "twoQR");
-        showQR(location.origin + location.pathname + "#copy." + room + "." + secret);
-      } else {
-        // El receptor inicia la negociación al abrir el enlace.
-        createPeer();
-        attach(peer.createDataChannel("file", { ordered: true }));
-        await sendDescription();
-      }
-      return;
-    }
-    if (["ERROR", "ID-TAKEN", "EXPIRE"].includes(msg.type)) return timeout();
-    if (msg.src !== dst || msg.type !== (outgoing ? "OFFER" : "ANSWER")) return;
-    const { sdp: description, metadata } = msg.payload;
-    const signature = Uint8Array.from(atob(metadata), c => c.charCodeAt(0));
-    if (description.type !== (outgoing ? "offer" : "answer") ||
-        !await crypto.subtle.verify("HMAC", key, signature, new TextEncoder().encode(description.sdp))) {
-      throw Error("El enlace no coincide con esta conexión.");
-    }
-    requireDirect(description.sdp);
-    if (socket !== ws || peer?.remoteDescription) return;
-    if (outgoing) {
+function pair(room, secret, retry = true) {
+  connection = CopyConnection.connect({
+    room, secret, host: !!outgoing,
+    onReady() {
+      screen("Escaneá con el otro equipo", outgoing.name + " · " + size(outgoing.size), "twoQR");
+      const url = CopyShare.files || location.protocol === "file:" ? "https://hernaneche.github.io/copy/" : location.origin + location.pathname;
+      showQR(url + "#copy." + room + "." + secret);
+    },
+    onConnecting() {
       screen("Conectando…", "Mantené ambas páginas abiertas.");
-      transferTimer = setTimeout(timeout, 30000);
-      createPeer();
-      peer.ondatachannel = event => attach(event.channel);
+    },
+    onChannel(dc, pc) {
+      peer = pc;
+      attach(dc);
+    },
+    onError(error) {
+      if (!outgoing || channel) return fail(error);
+      connection.close();
+      if (retry && navigator.onLine) {
+        screen("Reconectando…", outgoing.name);
+        return run(pair)(room, secret, false);
+      }
+      retryScreen();
     }
-    await peer.setRemoteDescription(description);
-    if (outgoing) await sendDescription();
   });
 }
 
@@ -244,14 +122,13 @@ async function sendFile(file) {
   outgoing = file;
   screen("Preparando el envío…", file.name);
   if (!navigator.onLine) return retryScreen();
-  const secret = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
-  await pair(crypto.randomUUID(), secret);
+  pair(crypto.randomUUID(), CopyConnection.newSecret());
 }
 
 async function manualOffer() {
-  stopSignaling();
+  connection?.close();
   screen("Preparando dos QR…", outgoing.name);
-  createPeer();
+  peer = CopyConnection.createPeer(fail);
   attach(peer.createDataChannel("file", { ordered: true }));
   const code = await localCode();
   screen("1 de 2 · Escaneá este QR", "En el otro equipo, abrí Copy y tocá Recibir.", "next", "paste");
@@ -264,23 +141,23 @@ async function useCode(code) {
   const link = code.trim().match(/#copy\.([a-f0-9-]{36})\.([A-Za-z0-9+/]{43}=)$/);
   if (link && !outgoing) {
     stopCamera();
-    screen("Conectando\u2026", "Manten\u00E9 ambas p\u00E1ginas abiertas.");
+    screen("Conectando…", "Mantené ambas páginas abiertas.");
     return pair(link[1], link[2]);
   }
   const type = outgoing ? "answer" : "offer";
   let description;
   try {
-    description = await decodeCode(code, type);
+    description = await CopyConnection.decodeCode(code, type);
   } catch {
     manual();
     $("notice").textContent = outgoing ? "Necesitás el QR de respuesta del receptor." : "Usá el QR o código que generó el emisor.";
     return;
   }
-  requireDirect(description.sdp);
+  CopyConnection.requireDirect(description.sdp);
   stopCamera();
   screen("Conectando…", "Mantené ambas páginas abiertas.");
   if (!outgoing) {
-    createPeer();
+    peer = CopyConnection.createPeer(fail);
     peer.ondatachannel = event => attach(event.channel);
   }
   await peer.setRemoteDescription(description);
@@ -305,17 +182,6 @@ function manual() {
   $("next").onclick = run(scan);
 }
 
-const frame = document.createElement("canvas");
-const context = frame.getContext("2d", { willReadFrequently: true });
-function readQR(source, width, height) {
-  const scale = Math.min(1, 1280 / Math.max(width, height));
-  frame.width = width * scale;
-  frame.height = height * scale;
-  context.drawImage(source, 0, 0, frame.width, frame.height);
-  const data = context.getImageData(0, 0, frame.width, frame.height);
-  return jsQR(data.data, data.width, data.height, { inversionAttempts: "dontInvert" })?.data;
-}
-
 async function scan() {
   const video = $("video");
   screen("Escaneá el QR", "Apuntá al código del otro equipo.", "video", "paste");
@@ -336,7 +202,7 @@ async function scan() {
   }
   function tick() {
     if (!camera) return;
-    const code = video.readyState >= 2 && readQR(video, video.videoWidth, video.videoHeight);
+    const code = video.readyState >= 2 && CopyQR.readQR(video, video.videoWidth, video.videoHeight);
     if (code) run(useCode)(code);
     else scanTimer = setTimeout(tick, 180);
   }
@@ -346,92 +212,42 @@ async function scan() {
 function attach(dc) {
   if (channel || dc.label !== "file") return dc.close();
   channel = dc;
-  dc.binaryType = "arraybuffer";
-  dc.onclose = () => fail(Error("El otro equipo se desconectó."));
-  dc.onerror = () => fail(Error("Se perdió la conexión con el otro equipo."));
   function opened() {
-    stopSignaling();
-    if (outgoing) {
-      screen("Esperando aceptación", outgoing.name + " · " + size(outgoing.size));
-      dc.send(JSON.stringify({ name: outgoing.name, size: outgoing.size }));
-    }
+    clearTimeout(transferTimer);
+    if (outgoing) screen("Esperando aceptación", outgoing.name + " · " + size(outgoing.size));
   }
   if (dc.readyState === "open") opened();
   else dc.onopen = opened;
-  // Serializar las escrituras aunque lleguen varios bloques en el mismo instante.
-  let pending = Promise.resolve();
-  dc.onmessage = event => {
-    pending = pending.then(() => handle(event.data)).catch(fail);
-  };
-}
-
-async function handle(data) {
-  if (finished) return;
-  if (typeof data !== "string") {
-    if (!output || received + data.byteLength > incoming.size) throw Error("Tamaño inesperado.");
-    await output.write(data);
-    received += data.byteLength;
-    if (received - confirmed >= block || received === incoming.size) {
-      confirmed = received;
-      channel.send(JSON.stringify({ ack: received }));
-      progress(received, incoming.size);
-    }
-    return;
-  }
-  const msg = JSON.parse(data);
-  if (outgoing) {
-    if (msg.ready && !started) {
+  CopyTransfer.bind(dc, {
+    file: outgoing, maxMessageSize: peer.sctp?.maxMessageSize,
+    onError: fail, onProgress: progress,
+    onStart() {
       started = performance.now();
       screen("Enviando…", outgoing.name);
-      await pump();
-    } else if (msg.done && endSent) {
+    },
+    onOffer(info, receive) {
+      incoming = info;
+      screen("Archivo entrante", incoming.name + " · " + size(incoming.size), "next");
+      $("next").textContent = window.showSaveFilePicker ? "Guardar archivo" : "Descargar archivo";
+      $("next").onclick = run(() => accept(receive));
+    },
+    onDone() {
       finished = true;
-      screen("¡Enviado!", outgoing.name + " · " + size(outgoing.size));
-      channel.close();
-    } else if (Number.isSafeInteger(msg.ack) && msg.ack > confirmed && msg.ack <= sent) {
-      confirmed = msg.ack;
-      progress(confirmed, outgoing.size);
-      await pump();
+      if (outgoing) return screen("¡Enviado!", outgoing.name + " · " + size(outgoing.size));
+      output = null;
+      screen(downloadURL ? "Archivo recibido" : "¡Guardado!", incoming.name + " · " + size(incoming.size));
+      if (downloadURL) {
+        $("download").hidden = false;
+        $("info").textContent += ". Si la descarga no empieza, tocá el botón.";
+        $("download").href = downloadURL;
+        $("download").download = incoming.name;
+        $("download").click();
+      }
     }
-    return;
-  }
-  if (!incoming && typeof msg.name === "string" && Number.isSafeInteger(msg.size) && msg.size >= 0) {
-    incoming = { name: msg.name.replace(/[\\/]/g, "_") || "archivo", size: msg.size };
-    screen("Archivo entrante", incoming.name + " · " + size(incoming.size), "next");
-    $("next").textContent = window.showSaveFilePicker ? "Guardar archivo" : "Descargar archivo";
-    $("next").onclick = run(accept);
-  } else if (msg.end && output && received === incoming.size) {
-    await output.close();
-    output = null;
-    finished = true;
-    screen(downloadURL ? "Archivo recibido" : "¡Guardado!", incoming.name + " · " + size(received));
-    if (downloadURL) {
-      $("download").hidden = false;
-      $("info").textContent += ". Si la descarga no empieza, tocá el botón.";
-      $("download").href = downloadURL;
-      $("download").download = incoming.name;
-      $("download").click();
-    }
-    channel.send('{"done":true}');
-  }
+  });
 }
 
-// Como máximo ocho bloques pendientes de confirmación en el receptor.
-async function pump() {
-  if (endSent) return;
-  const chunk = Math.min(65536, peer.sctp.maxMessageSize || 16384);
-  while (sent < outgoing.size && sent - confirmed < 8 * block) {
-    const bytes = await outgoing.slice(sent, sent + block).arrayBuffer();
-    for (let i = 0; i < bytes.byteLength; i += chunk) channel.send(bytes.slice(i, i + chunk));
-    sent += bytes.byteLength;
-  }
-  if (sent === outgoing.size) {
-    endSent = true;
-    channel.send('{"end":true}');
-  }
-}
-
-async function accept() {
+async function accept(receive) {
   $("next").disabled = true;
   try {
     if (window.showSaveFilePicker) {
@@ -466,7 +282,7 @@ async function accept() {
   }
   screen("Recibiendo…", incoming.name);
   started = performance.now();
-  channel.send('{"ready":true}');
+  receive(output);
 }
 
 $("send").onclick = () => $("picker").click();
@@ -483,7 +299,7 @@ $("image").onchange = run(async () => {
   image.src = URL.createObjectURL(file);
   try {
     await image.decode();
-    const data = readQR(image, image.width, image.height);
+    const data = CopyQR.readQR(image, image.width, image.height);
     if (data) await useCode(data);
     else $("notice").textContent = "No pude leer el QR. Probá otra imagen.";
   } finally {
@@ -519,7 +335,10 @@ for (const id of ["help", "terminal"]) {
     $("guide").showModal();
   };
 }
-if ("serviceWorker" in navigator && location.protocol !== "file:") {
+if (CopyShare.files) {
+  $("offline").textContent = "Copia local";
+  prepareShare();
+} else if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const previous = navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (previous && !$("home").hidden && !$("guide").open) location.reload();
@@ -527,10 +346,24 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(() => {
     $("offline").textContent = "Listo sin Internet";
     $("offline").className = "ready";
+    prepareShare().catch(() => { $("shareApp").hidden = true; });
   }).catch(() => { $("offline").textContent = "Modo sin conexión no disponible"; });
 }
 if (location.hash.startsWith("#lm1o.") || location.hash.startsWith("#copy.")) {
   const offer = location.hash;
   history.replaceState(null, "", location.pathname);
   run(useCode)(offer);
+}
+
+async function prepareShare() {
+  const file = await CopyShare.prepare({
+    name: "copy.html",
+    media: ["icon.svg", "icon-192.png", "vendor/space-grotesk-latin-wght-normal.woff2"]
+  });
+  $("shareApp").hidden = false;
+  $("shareApp").onclick = async () => {
+    if (await CopyShare.share(file, "Copy") === "download") {
+      $("notice").textContent = "Pasá copy.html al otro equipo y abrilo con un navegador.";
+    }
+  };
 }

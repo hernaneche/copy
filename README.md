@@ -61,3 +61,11 @@ Para GitHub Pages o Cloudflare Pages, la raíz contiene el sitio. Los enlaces so
 
 Las licencias se incluyen en `vendor/`.
 # copy
+
+## Compartir Copy
+
+Cuando la app esté guardada, tocá **Compartir Copy**. Si el sistema no admite compartir HTML, se descarga `copy.html`. Pasalo por el medio que prefieras y abrilo en un navegador que ejecute JavaScript local. Las vistas previas de archivos pueden bloquearlo.
+
+La copia incluye la aplicación y sus recursos, sin archivos personales ni datos de sesión. Puede volver a compartirse sin consultar GitHub. Si GitHub no responde, abrí la copia en ambos equipos y escaneá desde **Recibir**. La cámara del sistema abre la dirección pública del QR. El modo de un QR sigue necesitando señalización por Internet.
+
+Para integrar la conexión, los QR, la transferencia y el empaquetado en otra aplicación, consultá [la biblioteca de Copy](LIBRARY.md).

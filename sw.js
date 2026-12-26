@@ -1,8 +1,8 @@
 const prefix = "look-mom-" + self.registration.scope;
-const version = prefix + "-9";
+const version = prefix + "-10";
 const assets = ["./", "index.html", "style.css", "app.js", "icon.svg", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "vendor/space-grotesk-latin-wght-normal.woff2",
-  "vendor/qrcode.js", "vendor/jsQR.js"];
+  "vendor/qrcode.js", "vendor/jsQR.js", "lib/connection.js", "lib/qr.js", "lib/transfer.js", "lib/share.js"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(version)
