@@ -37,7 +37,7 @@ El servicio público de PeerJS intercambia los datos de conexión por WebSocket 
 
 Abrí la app en ambos equipos por HTTPS o localhost y esperá a que diga **Listo sin Internet** antes de desconectar Internet. Si el emisor está sin conexión o la señalización no responde, elegí **Continuar sin Internet (dos QR)**. Escaneá el primero desde **Recibir** y el segundo desde **Escanear el segundo QR** en el emisor. Podés usar capturas o pegar los códigos.
 
-En ambos modos solo se admiten candidatos ICE de tipo `host`. No se usan servidores STUN ni TURN. Si la red impide la conexión directa, el envío se detiene.
+Con un QR, Copy consulta el servidor STUN de Google para intentar conexiones directas entre redes distintas. Algunas redes móviles y cortafuegos pueden impedirlo. Con dos QR, Copy prescinde de PeerJS y STUN. En ambos modos se rechaza TURN y el envío se detiene si no hay conexión directa.
 
 Los datos se envían por bloques, con hasta 8 MiB pendientes de confirmación. Cuando el navegador permite elegir destino, se escribe directo en el archivo. En otros casos se usa almacenamiento privado temporal del navegador (OPFS) o, como último recurso, memoria. El espacio disponible y los límites del navegador importan para archivos grandes. Mantené ambas páginas abiertas durante el envío.
 
@@ -69,3 +69,5 @@ Cuando la app esté guardada, tocá **Compartir Copy**. Si el sistema no admite 
 La copia incluye la aplicación y sus recursos, sin archivos personales ni datos de sesión. Puede volver a compartirse sin consultar GitHub. Si GitHub no responde, abrí la copia en ambos equipos y escaneá desde **Recibir**. La cámara del sistema abre la dirección pública del QR. El modo de un QR sigue necesitando señalización por Internet.
 
 Para integrar la conexión, los QR, la transferencia y el empaquetado en otra aplicación, consultá [la biblioteca de Copy](LIBRARY.md).
+
+Las copias que reconocen el saludo de versión pueden intercambiar `copy.html` cuando los protocolos difieren. Ambos usuarios deben confirmar. Guardá y abrí la nueva copia solo si confiás en el emisor. Las copias anteriores al saludo pueden necesitar una actualización por otro medio.

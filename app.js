@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-let connection, peer, channel, outgoing, incoming, camera, scanTimer, transferTimer;
+let connection, channel, outgoing, incoming, camera, scanTimer, appFile;
 let output, tempDir, tempName, downloadURL, started, finished = false;
 
 function run(task) {
@@ -31,9 +31,7 @@ function stopCamera() {
 
 async function cleanup() {
   stopCamera();
-  clearTimeout(transferTimer);
   connection?.close();
-  peer?.close();
   if (downloadURL) URL.revokeObjectURL(downloadURL);
   if (output) await output.abort().catch(() => {});
   if (tempName) await tempDir.removeEntry(tempName).catch(() => {});
@@ -79,9 +77,23 @@ function showQR(code) {
   }
 }
 
-async function localCode() {
-  await CopyConnection.prepareDescription(peer);
-  return CopyConnection.signalCode(peer.localDescription);
+const session = { appVersion: 1, onChannel: attach, onMismatch: offerUpdate };
+
+function offerUpdate({ dc, pc, newer }) {
+  const reason = "Los equipos usan versiones incompatibles.";
+  outgoing = null;
+  if (!newer) {
+    screen("Actualizá Copy", reason + " El otro equipo puede pasarte su copia.");
+    attach(dc, pc, "update");
+    return;
+  }
+  if (!appFile) return fail(Error(reason + " Compartí una copia reciente de Copy."));
+  screen("Otra versión de Copy", reason + " ¿Querés enviar copy.html en lugar del archivo elegido?", "next");
+  $("next").textContent = "Enviar Copy";
+  $("next").onclick = () => {
+    outgoing = appFile;
+    attach(dc, pc);
+  };
 }
 
 function retryScreen() {
@@ -91,22 +103,21 @@ function retryScreen() {
 }
 
 function pair(room, secret, retry = true) {
+  let connecting = false;
   connection = CopyConnection.connect({
+    ...session, stun: ["stun:stun.l.google.com:19302"],
     room, secret, host: !!outgoing,
     onReady() {
       screen("Escaneá con el otro equipo", outgoing.name + " · " + size(outgoing.size), "twoQR");
       const url = CopyShare.files || location.protocol === "file:" ? "https://hernaneche.github.io/copy/" : location.origin + location.pathname;
-      showQR(url + "#copy." + room + "." + secret);
+      showQR(CopyConnection.invitationURL(url, { room, secret }));
     },
     onConnecting() {
+      connecting = true;
       screen("Conectando…", "Mantené ambas páginas abiertas.");
     },
-    onChannel(dc, pc) {
-      peer = pc;
-      attach(dc);
-    },
     onError(error) {
-      if (!outgoing || channel) return fail(error);
+      if (!outgoing || connecting || channel || error.code !== "SIGNALING_LOST") return fail(error);
       connection.close();
       if (retry && navigator.onLine) {
         screen("Reconectando…", outgoing.name);
@@ -128,9 +139,8 @@ async function sendFile(file) {
 async function manualOffer() {
   connection?.close();
   screen("Preparando dos QR…", outgoing.name);
-  peer = CopyConnection.createPeer(fail);
-  attach(peer.createDataChannel("file", { ordered: true }));
-  const code = await localCode();
+  connection = CopyConnection.manual({ ...session, host: true, onError: fail });
+  const code = await connection.offer();
   screen("1 de 2 · Escaneá este QR", "En el otro equipo, abrí Copy y tocá Recibir.", "next", "paste");
   showQR(code);
   $("next").textContent = "Escanear el segundo QR";
@@ -138,39 +148,25 @@ async function manualOffer() {
 }
 
 async function useCode(code) {
-  const link = code.trim().match(/#copy\.([a-f0-9-]{36})\.([A-Za-z0-9+/]{43}=)$/);
-  if (link && !outgoing) {
+  const link = CopyConnection.parseInvitation(code);
+  if (link?.room && !outgoing) {
     stopCamera();
     screen("Conectando…", "Mantené ambas páginas abiertas.");
-    return pair(link[1], link[2]);
+    return pair(link.room, link.secret);
   }
-  const type = outgoing ? "answer" : "offer";
-  let description;
-  try {
-    description = await CopyConnection.decodeCode(code, type);
-  } catch {
+  const host = !!outgoing;
+  if (!(host ? link?.answer : link?.offer)) {
     manual();
-    $("notice").textContent = outgoing ? "Necesitás el QR de respuesta del receptor." : "Usá el QR o código que generó el emisor.";
+    $("notice").textContent = host ? "Necesitás el QR de respuesta del receptor." : "Usá el QR o código que generó el emisor.";
     return;
   }
-  CopyConnection.requireDirect(description.sdp);
   stopCamera();
   screen("Conectando…", "Mantené ambas páginas abiertas.");
-  if (!outgoing) {
-    peer = CopyConnection.createPeer(fail);
-    peer.ondatachannel = event => attach(event.channel);
-  }
-  await peer.setRemoteDescription(description);
-  if (outgoing) {
-    if (channel.readyState !== "open") {
-      transferTimer = setTimeout(() => fail(Error("No se pudo conectar. Probá en otra red o usá la terminal.")), 30000);
-    }
-  } else {
-    const answer = await localCode();
-    if (!finished && channel?.readyState !== "open") {
-      screen("2 de 2 · Mostrá este QR", "En el equipo que envía, tocá Escanear el segundo QR y apuntá a esta pantalla.");
-      showQR(answer);
-    }
+  if (!host) connection = CopyConnection.manual({ ...session, host, onError: fail });
+  const answer = await connection.receive(code);
+  if (answer && !finished && !channel) {
+    screen("2 de 2 · Mostrá este QR", "En el equipo que envía, tocá Escanear el segundo QR y apuntá a esta pantalla.");
+    showQR(answer);
   }
 }
 
@@ -209,15 +205,10 @@ async function scan() {
   tick();
 }
 
-function attach(dc) {
-  if (channel || dc.label !== "file") return dc.close();
+function attach(dc, peer, auth) {
+  if (channel) return dc.close();
   channel = dc;
-  function opened() {
-    clearTimeout(transferTimer);
-    if (outgoing) screen("Esperando aceptación", outgoing.name + " · " + size(outgoing.size));
-  }
-  if (dc.readyState === "open") opened();
-  else dc.onopen = opened;
+  if (outgoing) screen("Esperando aceptación", outgoing.name + " · " + size(outgoing.size));
   CopyTransfer.bind(dc, {
     file: outgoing, maxMessageSize: peer.sctp?.maxMessageSize,
     onError: fail, onProgress: progress,
@@ -227,7 +218,12 @@ function attach(dc) {
     },
     onOffer(info, receive) {
       incoming = info;
-      screen("Archivo entrante", incoming.name + " · " + size(incoming.size), "next");
+      if (auth === "update") {
+        if (info.name !== "copy.html") return fail(Error("Se esperaba una copia de la aplicación."));
+        screen("Recibir Copy", "copy.html · " + size(info.size) + ". Abrilo solo si confiás en quien lo envía.", "next");
+      } else {
+        screen("Archivo entrante", incoming.name + " · " + size(incoming.size), "next");
+      }
       $("next").textContent = window.showSaveFilePicker ? "Guardar archivo" : "Descargar archivo";
       $("next").onclick = run(() => accept(receive));
     },
@@ -349,20 +345,21 @@ if (CopyShare.files) {
     prepareShare().catch(() => { $("shareApp").hidden = true; });
   }).catch(() => { $("offline").textContent = "Modo sin conexión no disponible"; });
 }
-if (location.hash.startsWith("#lm1o.") || location.hash.startsWith("#copy.")) {
+const invitation = CopyConnection.parseInvitation(location.href);
+if (invitation?.offer || invitation?.room) {
   const offer = location.hash;
   history.replaceState(null, "", location.pathname);
   run(useCode)(offer);
 }
 
 async function prepareShare() {
-  const file = await CopyShare.prepare({
+  appFile = await CopyShare.prepare({
     name: "copy.html",
     media: ["icon.svg", "icon-192.png", "vendor/space-grotesk-latin-wght-normal.woff2"]
   });
   $("shareApp").hidden = false;
   $("shareApp").onclick = async () => {
-    if (await CopyShare.share(file, "Copy") === "download") {
+    if (await CopyShare.share(appFile, "Copy") === "download") {
       $("notice").textContent = "Pasá copy.html al otro equipo y abrilo con un navegador.";
     }
   };
